@@ -5,6 +5,7 @@ import net.minecraft.client.particle.EffectRenderer;
 import net.minecraft.client.particle.EntityDiggingFX;
 import net.minecraft.client.particle.EntityFX;
 import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ChatComponentText;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
@@ -53,7 +54,6 @@ public class BigParticlesMod {
         }
 
         if (!enabled || mc.thePlayer == null || mc.theWorld == null || mc.effectRenderer == null) return;
-        if (!mc.thePlayer.isSprinting()) return;
 
         try {
             Object[] outer = (Object[]) getLayers(mc.effectRenderer);
@@ -68,10 +68,8 @@ public class BigParticlesMod {
                         EntityFX fx = (EntityFX) p;
                         if (!seen.add(fx)) continue; // ja processada
 
-                        // so as particulas que nasceram nos seus pes
-                        if (Math.abs(fx.posX - mc.thePlayer.posX) < 1.0
-                                && Math.abs(fx.posZ - mc.thePlayer.posZ) < 1.0
-                                && Math.abs(fx.posY - mc.thePlayer.posY) < 0.6) {
+                        // aumenta se nasceu nos pes de qualquer jogador correndo
+                        if (nearSprintingPlayer(mc, fx)) {
                             fx.multipleParticleScaleBy(SCALE);
                         }
                     }
@@ -81,6 +79,18 @@ public class BigParticlesMod {
             ex.printStackTrace();
             enabled = false;
         }
+    }
+
+    private static boolean nearSprintingPlayer(Minecraft mc, EntityFX fx) {
+        for (EntityPlayer pl : mc.theWorld.playerEntities) {
+            if (pl.isSprinting()
+                    && Math.abs(fx.posX - pl.posX) < 1.0
+                    && Math.abs(fx.posZ - pl.posZ) < 1.0
+                    && Math.abs(fx.posY - pl.posY) < 0.6) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Acha o campo da lista de particulas pelo tipo (evita depender do nome ofuscado)
