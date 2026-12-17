@@ -196,7 +196,9 @@ class ColorFX extends EntityDiggingFX {
 
     @Override
     public int getBrightnessForRender(float partialTicks) {
-        return neon ? 15728880 : super.getBrightnessForRender(partialTicks);
+        if (neon) return 15728880;
+        BlockPos bp = new BlockPos(this.posX, this.posY, this.posZ);
+        return this.worldObj.isBlockLoaded(bp) ? this.worldObj.getCombinedLight(bp, 0) : 0;
     }
 }
 
