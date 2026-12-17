@@ -1,12 +1,18 @@
 package bigparticles;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.particle.EffectRenderer;
 import net.minecraft.client.particle.EntityDiggingFX;
 import net.minecraft.client.particle.EntityFX;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.command.CommandBase;
+import net.minecraft.command.ICommandSender;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ChatComponentText;
+import net.minecraftforge.client.ClientCommandHandler;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
 import net.minecraftforge.fml.common.Mod;
@@ -15,6 +21,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.lwjgl.input.Keyboard;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.List;
@@ -24,18 +31,21 @@ import java.util.WeakHashMap;
 @Mod(modid = "bigparticles", name = "Big Step Particles", version = "1.0", clientSideOnly = true)
 public class BigParticlesMod {
 
-    // Tamanho das particulas quando ligado. 1.0 = normal, 3.0 = bem grande, 4.0+ = gigante.
-    public static final float SCALE = 3.0F;
+    // Tamanho atual (mude pelo /steps). 1.0 = normal.
+    public static float scale = 3.0F;
+    public static boolean enabled = false;
+    public static boolean openGui = false;
 
-    private static boolean enabled = false;
+    public static final Set<EntityFX> seen = Collections.newSetFromMap(new WeakHashMap<EntityFX, Boolean>());
+
     private static KeyBinding toggleKey;
     private static Field layersField;
-    private final Set<EntityFX> seen = Collections.newSetFromMap(new WeakHashMap<EntityFX, Boolean>());
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent e) {
         toggleKey = new KeyBinding("Particulas grandes (ligar/desligar)", Keyboard.KEY_K, "Big Step Particles");
         ClientRegistry.registerKeyBinding(toggleKey);
+        ClientCommandHandler.instance.registerCommand(new CommandSteps());
         MinecraftForge.EVENT_BUS.register(this);
     }
 
@@ -43,6 +53,12 @@ public class BigParticlesMod {
     public void onTick(TickEvent.ClientTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
+
+        // abre a tela no tick seguinte (se abrir direto no comando, o chat a fecha)
+        if (openGui) {
+            openGui = false;
+            mc.displayGuiScreen(new GuiSteps());
+        }
 
         while (toggleKey.isPressed()) {
             enabled = !enabled;
@@ -68,9 +84,8 @@ public class BigParticlesMod {
                         EntityFX fx = (EntityFX) p;
                         if (!seen.add(fx)) continue; // ja processada
 
-                        // aumenta se nasceu nos pes de qualquer jogador correndo
                         if (nearSprintingPlayer(mc, fx)) {
-                            fx.multipleParticleScaleBy(SCALE);
+                            fx.multipleParticleScaleBy(scale);
                         }
                     }
                 }
@@ -106,5 +121,110 @@ public class BigParticlesMod {
             }
         }
         return layersField.get(er);
+    }
+}
+
+class CommandSteps extends CommandBase {
+    @Override public String getCommandName() { return "steps"; }
+    @Override public String getCommandUsage(ICommandSender s) { return "/steps"; }
+    @Override public int getRequiredPermissionLevel() { return 0; }
+    @Override public boolean canCommandSenderUseCommand(ICommandSender s) { return true; }
+
+    @Override
+    public void processCommand(ICommandSender s, String[] args) {
+        BigParticlesMod.openGui = true;
+    }
+}
+
+class GuiSteps extends GuiScreen {
+    private GuiButton toggleBtn;
+
+    private String toggleText() {
+        return "Particulas: " + (BigParticlesMod.enabled ? "GRANDES (ligado)" : "NORMAIS (desligado)");
+    }
+
+    @Override
+    public void initGui() {
+        buttonList.clear();
+        buttonList.add(new ScaleSlider(1, width / 2 - 100, height / 2 - 30, 200, 20));
+        toggleBtn = new GuiButton(2, width / 2 - 100, height / 2, 200, 20, toggleText());
+        buttonList.add(toggleBtn);
+        buttonList.add(new GuiButton(3, width / 2 - 100, height / 2 + 30, 200, 20, "Concluir"));
+    }
+
+    @Override
+    protected void actionPerformed(GuiButton b) throws IOException {
+        if (b.id == 2) {
+            BigParticlesMod.enabled = !BigParticlesMod.enabled;
+            BigParticlesMod.seen.clear();
+            toggleBtn.displayString = toggleText();
+        } else if (b.id == 3) {
+            mc.displayGuiScreen(null);
+        }
+    }
+
+    @Override
+    public void drawScreen(int mx, int my, float pt) {
+        drawDefaultBackground();
+        drawCenteredString(fontRendererObj, "Particulas de corrida", width / 2, height / 2 - 60, 0xFFFFFF);
+        super.drawScreen(mx, my, pt);
+    }
+}
+
+class ScaleSlider extends GuiButton {
+    private static final float MIN = 1.0F, MAX = 8.0F;
+    private float value;
+    private boolean dragging;
+
+    ScaleSlider(int id, int x, int y, int w, int h) {
+        super(id, x, y, w, h, "");
+        value = (BigParticlesMod.scale - MIN) / (MAX - MIN);
+        updateText();
+    }
+
+    private void apply() {
+        BigParticlesMod.scale = Math.round((MIN + value * (MAX - MIN)) * 10F) / 10F;
+        updateText();
+    }
+
+    private void updateText() {
+        displayString = "Tamanho: " + BigParticlesMod.scale + "x";
+    }
+
+    private void setFromMouse(int mx) {
+        value = (mx - (xPosition + 4)) / (float) (width - 8);
+        value = Math.max(0F, Math.min(1F, value));
+        apply();
+    }
+
+    @Override
+    protected int getHoverState(boolean mouseOver) {
+        return 0;
+    }
+
+    @Override
+    protected void mouseDragged(Minecraft mc, int mx, int my) {
+        if (!visible) return;
+        if (dragging) setFromMouse(mx);
+        mc.getTextureManager().bindTexture(buttonTextures);
+        GlStateManager.color(1F, 1F, 1F, 1F);
+        int pos = xPosition + (int) (value * (width - 8));
+        drawTexturedModalRect(pos, yPosition, 0, 66, 4, 20);
+        drawTexturedModalRect(pos + 4, yPosition, 196, 66, 4, 20);
+    }
+
+    @Override
+    public boolean mousePressed(Minecraft mc, int mx, int my) {
+        if (super.mousePressed(mc, mx, my)) {
+            dragging = true;
+            setFromMouse(mx);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public void mouseReleased(int mx, int my) {
+        dragging = false;
     }
 }
