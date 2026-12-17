@@ -1,0 +1,8 @@
+[{
+  "modid": "bigparticles",
+  "name": "Big Step Particles",
+  "description": "Deixa as particulas de correr no chao maiores, com uma tecla para ligar/desligar.",
+  "version": "${version}",
+  "mcversion": "${mcversion}",
+  "authorList": ["Voce"]
+}]
